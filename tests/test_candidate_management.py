@@ -517,7 +517,10 @@ def legacy_app(tmp_path, *, blocked=False):
     ]:
         db.execute("INSERT INTO elections VALUES (?, ?, '', ?, ?)", (election_id, f"Legacy {election_id}", start, end))
     for candidate_id, election_id, manifesto in [(1, 1, "Old"), (2, 2, "A"), (3, 2, "B"), (4, 3, "Only one"), (5, 4, "A"), (6, 4, " ")]:
-        db.execute("INSERT INTO candidates VALUES (?, ?, ?, ?)", (candidate_id, election_id, f"Candidate {candidate_id}", manifesto))
+        db.execute(
+            "INSERT INTO candidates (id, election_id, name, manifesto) VALUES (?, ?, ?, ?)",
+            (candidate_id, election_id, f"Candidate {candidate_id}", manifesto),
+        )
     db.execute("INSERT INTO voter_participation VALUES (1, 2, 'APPROVED', 1)")
     db.execute("INSERT INTO ballots VALUES ('historical-ballot', 1, 1)")
     db.execute("INSERT INTO audit_logs VALUES (1, 1, 'Historical action', '2000-01-01 00:00:00')")
