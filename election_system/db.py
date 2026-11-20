@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS candidates (
     election_id INTEGER NOT NULL,
     name TEXT NOT NULL,
     manifesto TEXT,
+    photo_filename TEXT,
     FOREIGN KEY (election_id) REFERENCES elections(id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS candidates_election_id_id ON candidates(election_id, id);
@@ -96,6 +97,8 @@ def init_db():
         migrate_election_confirmation(db)
         if "closed_early_at" not in {row["name"] for row in db.execute("PRAGMA table_info(elections)")}:
             db.execute("ALTER TABLE elections ADD COLUMN closed_early_at TEXT")
+        if "photo_filename" not in {row["name"] for row in db.execute("PRAGMA table_info(candidates)")}:
+            db.execute("ALTER TABLE candidates ADD COLUMN photo_filename TEXT")
 
 
 def migrate_election_confirmation(db):
@@ -273,7 +276,7 @@ def insert_ballot(ballot_id, election_id, candidate_id):
 # -------------------------------------------------------------------------
 def list_results(election_id):
     return get_db().execute("""
-        SELECT c.name, c.manifesto, COUNT(b.ballot_id) as votes
+        SELECT c.name, c.manifesto, c.photo_filename, COUNT(b.ballot_id) as votes
         FROM candidates c
         LEFT JOIN ballots b ON c.election_id = b.election_id AND c.id = b.candidate_id
         WHERE c.election_id = ?
@@ -340,17 +343,18 @@ def delete_election(election_id):
     get_db().execute("DELETE FROM elections WHERE id = ?", (election_id,))
 
 
-def add_candidate(election_id, name, manifesto):
+def add_candidate(election_id, name, manifesto, photo_filename=None):
     cursor = get_db().execute(
-        "INSERT INTO candidates (election_id, name, manifesto) VALUES (?, ?, ?)", (election_id, name, manifesto)
+        "INSERT INTO candidates (election_id, name, manifesto, photo_filename) VALUES (?, ?, ?, ?)",
+        (election_id, name, manifesto, photo_filename)
     )
     return cursor.lastrowid
 
 
-def update_candidate(election_id, candidate_id, name, manifesto):
+def update_candidate(election_id, candidate_id, name, manifesto, photo_filename=None):
     get_db().execute(
-        "UPDATE candidates SET name = ?, manifesto = ? WHERE election_id = ? AND id = ?",
-        (name, manifesto, election_id, candidate_id),
+        "UPDATE candidates SET name = ?, manifesto = ?, photo_filename = ? WHERE election_id = ? AND id = ?",
+        (name, manifesto, photo_filename , election_id, candidate_id),
     )
 
 

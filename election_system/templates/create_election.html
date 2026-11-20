@@ -14,9 +14,13 @@
         <label for="candidate-name-{{ index }}" class="form-label">Candidate Name</label>
         <input id="candidate-name-{{ index }}" name="candidate_name" value="{{ candidate.name }}" class="form-control" data-candidate-name aria-describedby="candidate-error-{{ index }}"{% if error %} aria-invalid="true"{% endif %}>
     </div>
-    <div class="mb-2">
+    <div class="mb-3">
         <label for="candidate-manifesto-{{ index }}" class="form-label">Manifesto / Bio</label>
         <textarea id="candidate-manifesto-{{ index }}" name="candidate_manifesto" rows="3" class="form-control" data-candidate-manifesto aria-describedby="candidate-error-{{ index }}"{% if error %} aria-invalid="true"{% endif %}>{{ candidate.manifesto }}</textarea>
+    </div>
+    <div class="mb-2">
+        <label for="candidate-photo-{{ index }}" class="form-label">Candidate Photo <span class="text-muted small">(optional, PNG/JPG/WEBP)</span></label>
+        <input id="candidate-photo-{{ index }}" type="file" name="candidate_photo" accept="image/png, image/jpeg, image/webp" class="form-control" data-candidate-photo>
     </div>
     <p id="candidate-error-{{ index }}" class="small text-danger mb-0" data-candidate-error aria-live="polite"{% if not error %} hidden{% endif %}>{{ error or '' }}</p>
 </div>
@@ -33,7 +37,7 @@
         <strong>Saved as a draft.</strong> At least two candidates with complete manifestos are required before you can confirm the election and open voting.
     </div>
 
-    <form method="POST" action="{{ url_for('admin.create_election') }}" id="election-creation-form">
+    <form method="POST" action="{{ url_for('admin.create_election') }}" id="election-creation-form" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="row g-4 align-items-start">
             <section class="col-lg-5" aria-labelledby="election-details-title">
