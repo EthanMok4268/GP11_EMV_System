@@ -1,6 +1,7 @@
 """Application factory for the election management system."""
 import os
 import secrets
+import time
 
 from flask import Flask, g, render_template
 from flask_wtf.csrf import CSRFError, CSRFProtect
@@ -10,6 +11,10 @@ from flask_wtf.csrf import CSRFError, CSRFProtect
 # APPLICATION CONFIGURATION & BLUEPRINT REGISTRATION
 # -------------------------------------------------------------------------
 def create_app(test_config=None):
+    os.environ.setdefault("TZ", "Asia/Hong_Kong")
+    if hasattr(time, "tzset"):
+        time.tzset()
+
     app = Flask(__name__)
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY"),
