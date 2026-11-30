@@ -191,6 +191,11 @@ def create_voter(username, password_hash):
         (username, password_hash),
     )
 
+def update_user_password(user_id, password_hash):
+    get_db().execute(
+        "UPDATE users SET password_hash = ? WHERE id = ?",
+        (password_hash, user_id),
+    )
 
 def list_administrators():
     return get_db().execute("SELECT id, username FROM users WHERE role = 'ADMIN' ORDER BY username").fetchall()
