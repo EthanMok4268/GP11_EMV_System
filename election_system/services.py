@@ -1,14 +1,14 @@
 """Election status and voting business rules."""
 import json
+import os
 import secrets
 import uuid
-import os
 from datetime import datetime
 
 from flask import current_app, session
 from itsdangerous import BadData, URLSafeSerializer
 
-from . import db as database
+from . import db as database, translate
 from .db import get_db
 
 # -------------------------------------------------------------------------
@@ -16,15 +16,16 @@ from .db import get_db
 # -------------------------------------------------------------------------
 ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 
+
 def save_candidate_photo(photo_file):
     """Validate and save an uploaded candidate photo, returning its filename or None."""
     if not photo_file or not photo_file.filename:
         return None
     if "." not in photo_file.filename:
-        raise ValueError("Invalid photo format. Allowed formats: PNG, JPG, JPEG, WEBP.")
+        raise ValueError(translate("svc_invalid_photo"))
     ext = photo_file.filename.rsplit(".", 1)[1].lower()
     if ext not in ALLOWED_IMAGE_EXTENSIONS:
-        raise ValueError("Invalid photo format. Allowed formats: PNG, JPG, JPEG, WEBP.")
+        raise ValueError(translate("svc_invalid_photo"))
 
     upload_dir = os.path.join(current_app.static_folder, "uploads", "candidates")
     os.makedirs(upload_dir, exist_ok=True)
@@ -32,6 +33,7 @@ def save_candidate_photo(photo_file):
     filename = f"{uuid.uuid4().hex}.{ext}"
     photo_file.save(os.path.join(upload_dir, filename))
     return filename
+
 
 # -------------------------------------------------------------------------
 # DETERMINE ELECTION STATUS
@@ -58,16 +60,16 @@ def validate_election_parameters(title, description, start_time, end_time):
     """Validate form values and normalize dates to the database's minute format."""
     title = title.strip()
     if not title:
-        raise ValueError("Election title is required.")
+        raise ValueError(translate("svc_title_required"))
     try:
         start_time, end_time = (
             datetime.strptime(value, "%Y-%m-%dT%H:%M").isoformat(timespec="minutes")
             for value in (start_time, end_time)
         )
     except ValueError as error:
-        raise ValueError("Invalid election dates. Enter valid dates and times in minute format.") from error
+        raise ValueError(translate("svc_invalid_dates")) from error
     if start_time >= end_time:
-        raise ValueError("Invalid election parameters. Ensure start time is before end time.")
+        raise ValueError(translate("svc_invalid_range"))
     return {
         "title": title,
         "description": description.strip(),
@@ -83,33 +85,33 @@ def update_election_details(election_id, admin_id, title, description, start_tim
         db.execute("BEGIN IMMEDIATE")
         election = database.find_election(election_id)
         if election is None:
-            raise LookupError("Election not found.")
+            raise LookupError(translate("svc_election_not_found"))
         now = datetime.now().strftime("%Y-%m-%dT%H:%M")
         status = get_election_status(election, now=now)
         if status == "CLOSED":
-            raise ValueError("Closed elections cannot be edited. Reload the election page.")
+            raise ValueError(translate("svc_closed_cannot_edit"))
 
         values = validate_election_parameters(title, description, start_time, end_time)
         if status == "UPCOMING" and values["start_time"] <= now:
-            raise ValueError("An upcoming election's start time must remain in the future. Reload the election page.")
+            raise ValueError(translate("svc_upcoming_start_future"))
         if status == "ACTIVE":
             if values["start_time"] != election["start_time"]:
-                raise ValueError("An active election's start time cannot be changed. Reload the election page.")
+                raise ValueError(translate("svc_active_start_locked"))
             if values["end_time"] < election["end_time"]:
-                raise ValueError("An active election's end time can only be extended. Reload the election page.")
+                raise ValueError(translate("svc_active_end_extend_only"))
 
         changes = {
             field: {"before": election[field], "after": value}
             for field, value in values.items() if value != election[field]
         }
         if not changes:
-            return "No election changes to save.", "info"
+            return translate("svc_no_election_changes"), "info"
 
         database.update_election(election_id, **values)
         database.log_audit(
             admin_id, f"Updated Election ID {election_id}: {json.dumps(changes, ensure_ascii=False)}"
         )
-    return "Election updated successfully.", "success"
+    return translate("svc_election_updated"), "success"
 
 
 # -------------------------------------------------------------------------
@@ -120,14 +122,14 @@ def close_election_early(election_id, admin_id):
         db.execute("BEGIN IMMEDIATE")
         election = database.find_election(election_id)
         if election is None:
-            raise LookupError("Election not found.")
+            raise LookupError(translate("svc_election_not_found"))
         now = datetime.now()
         if get_election_status(election, now=now.isoformat(timespec="minutes")) != "ACTIVE":
-            return "Only ACTIVE elections can be closed early.", "warning"
+            return translate("svc_close_only_active"), "warning"
 
         database.mark_election_closed_early(election_id, now.isoformat(timespec="seconds"))
         database.log_audit(admin_id, f"Closed Election ID {election_id} ('{election['title']}') early")
-    return "Election has been closed early. Official results are now published.", "info"
+    return translate("svc_closed_early_published"), "info"
 
 
 # -------------------------------------------------------------------------
@@ -139,21 +141,21 @@ def update_voter_eligibility(election_id, admin_id, voter_id, status):
         db.execute("BEGIN IMMEDIATE")
         election = database.find_election(election_id)
         if election is None:
-            raise LookupError("Election not found.")
+            raise LookupError(translate("svc_election_not_found"))
         if get_election_status(election) == "CLOSED":
-            raise ValueError("Voter eligibility cannot be changed after this election has closed.")
+            raise ValueError(translate("svc_eligibility_closed"))
         if database.update_voter_status(election_id, voter_id, status) == 0:
             participation = database.find_participation(election_id, voter_id)
             if participation is None:
-                raise ValueError("Participation request not found for this election.")
+                raise ValueError(translate("svc_participation_not_found"))
             if participation["has_voted"]:
-                raise ValueError("Voter eligibility cannot be changed after a ballot has been recorded.")
-            return f"Voter eligibility is already {status}.", "info"
+                raise ValueError(translate("svc_eligibility_voted_locked"))
+            return translate("svc_eligibility_already_set", status=status), "info"
         database.log_audit(
             admin_id,
             f"Set Voter ID {voter_id} eligibility to {status} for Election ID {election_id}",
         )
-    return f"Voter eligibility updated to {status}.", "success"
+    return translate("svc_eligibility_updated", status=status), "success"
 
 
 # -------------------------------------------------------------------------
@@ -188,9 +190,9 @@ def _check_form_token(token, purpose, expected):
     try:
         original = _form_serializer(purpose).loads(token)
     except BadData as error:
-        raise ValueError("Invalid or expired form. Reload the election page before saving.") from error
+        raise ValueError(translate("svc_form_invalid_expired")) from error
     if original != expected:
-        raise ValueError("This form is out of date. Reload the election page before saving.")
+        raise ValueError(translate("svc_form_out_of_date"))
 
 
 # -------------------------------------------------------------------------
@@ -216,25 +218,22 @@ def delete_election(election_id, admin_id, deletion_token, confirmed):
         db.execute("BEGIN IMMEDIATE")
         election = database.find_election(election_id)
         if election is None:
-            raise LookupError("Election not found.")
+            raise LookupError(translate("svc_election_not_found"))
         if get_election_status(election) not in ("DRAFT", "UPCOMING", "CLOSED"):
-            raise ValueError("Only DRAFT, UPCOMING, or CLOSED elections can be deleted. Reload the election page.")
+            raise ValueError(translate("svc_delete_status_invalid"))
         if confirmed != "yes":
-            raise ValueError("Confirm deletion in the election's deletion dialog before deleting.")
+            raise ValueError(translate("svc_delete_confirm_required"))
         if not session.get("election_deletion_nonce"):
-            raise ValueError("Invalid deletion confirmation. Reload the election page before deleting.")
+            raise ValueError(translate("svc_delete_token_invalid"))
         try:
             _check_form_token(
                 deletion_token, "election-deletion", _election_deletion_context(election_id, admin_id)
             )
         except ValueError as error:
-            raise ValueError("Invalid deletion confirmation. Reload the election page before deleting.") from error
+            raise ValueError(translate("svc_delete_token_invalid")) from error
         database.delete_election(election_id)
         database.log_audit(admin_id, f"Deleted Election ID {election_id} ('{election['title']}') permanently")
-    return (
-        "Election and all associated voting data deleted permanently. Administrative audit logs were retained.",
-        "success",
-    )
+    return translate("svc_election_deleted"), "success"
 
 
 # -------------------------------------------------------------------------
@@ -245,11 +244,11 @@ def election_readiness_issues(election, candidates, now=None):
         now = datetime.now().strftime("%Y-%m-%dT%H:%M")
     issues = []
     if len(candidates) < 2:
-        issues.append("At least two candidates are required before confirming the election.")
+        issues.append(translate("svc_need_two_candidates"))
     if any(not (row["name"] or "").strip() or not (row["manifesto"] or "").strip() for row in candidates):
-        issues.append("Every candidate must have a name and manifesto.")
+        issues.append(translate("svc_candidate_needs_both"))
     if election["end_time"] <= now:
-        issues.append("The end time has passed. Update the schedule before confirming.")
+        issues.append(translate("svc_end_time_passed"))
     return issues
 
 
@@ -258,16 +257,16 @@ def confirm_election(election_id, admin_id, confirmation_token):
         db.execute("BEGIN IMMEDIATE")
         election = database.find_election(election_id)
         if election is None:
-            raise LookupError("Election not found.")
+            raise LookupError(translate("svc_election_not_found"))
         now = datetime.now().strftime("%Y-%m-%dT%H:%M")
         if get_election_status(election, now=now) == "CLOSED":
-            raise ValueError("Closed elections cannot be confirmed or reopened.")
+            raise ValueError(translate("svc_closed_cannot_confirm"))
         candidates = database.list_candidates(election_id)
         _check_form_token(
             confirmation_token, "election-confirmation", confirmation_snapshot(election, candidates)
         )
         if election["is_confirmed"]:
-            return "This election is already confirmed.", "info"
+            return translate("svc_already_confirmed"), "info"
         issues = election_readiness_issues(election, candidates, now=now)
         if issues:
             raise ValueError(" ".join(issues))
@@ -278,8 +277,8 @@ def confirm_election(election_id, admin_id, confirmation_token):
                           "roster": confirmation_snapshot(election, candidates)}, ensure_ascii=False),
         )
     if now < election["start_time"]:
-        return "Election confirmed. Voting will begin at its scheduled start time.", "success"
-    return "Election confirmed. Voting is now active.", "success"
+        return translate("svc_confirmed_scheduled"), "success"
+    return translate("svc_confirmed_active"), "success"
 
 
 # -------------------------------------------------------------------------
@@ -288,12 +287,12 @@ def confirm_election(election_id, admin_id, confirmation_token):
 def validate_candidate_parameters(name, manifesto):
     """Apply the same candidate rules during creation and later roster changes."""
     if not isinstance(name, str):
-        raise ValueError("Candidate name must be text and cannot be a number.")
+        raise ValueError(translate("svc_name_must_be_text"))
     name, manifesto = name.strip(), manifesto.strip()
     if not name or not manifesto:
-        raise ValueError("Candidate name and manifesto are both required.")
+        raise ValueError(translate("svc_name_manifesto_required"))
     if name.isnumeric():
-        raise ValueError("Candidate name must contain text and cannot be only a number.")
+        raise ValueError(translate("svc_name_not_only_number"))
     return {"name": name, "manifesto": manifesto}
 
 
@@ -301,24 +300,24 @@ def change_candidate(
     election_id, admin_id, operation, candidate_id=None, name="", manifesto="", edit_token="", photo_file=None
 ):
     errors = {
-        "add": "Candidates can only be added before an election begins (DRAFT or UPCOMING status).",
-        "update": "Candidates cannot be edited after an election starts.",
-        "delete": "Candidates cannot be removed after an election starts.",
+        "add": translate("svc_add_before_start"),
+        "update": translate("svc_update_after_start"),
+        "delete": translate("svc_delete_after_start"),
     }
     if operation not in errors:
-        raise ValueError("Invalid candidate operation.")
+        raise ValueError(translate("svc_invalid_candidate_op"))
     with get_db() as db:
         db.execute("BEGIN IMMEDIATE")
         election = database.find_election(election_id)
         if election is None:
-            raise LookupError("Election not found.")
+            raise LookupError(translate("svc_election_not_found"))
         if get_election_status(election) not in ("DRAFT", "UPCOMING"):
-            raise ValueError("Candidate Constraint: " + errors[operation])
+            raise ValueError(translate("svc_candidate_constraint_prefix", detail=errors[operation]))
         candidate = None
         if operation != "add":
             candidate = database.find_candidate(election_id, candidate_id)
             if candidate is None:
-                raise ValueError("Candidate not found in this election. Reload the election page.")
+                raise ValueError(translate("svc_candidate_not_found"))
         if operation == "update":
             _check_form_token(edit_token, "candidate-edit", candidate_snapshot(candidate))
 
@@ -339,24 +338,24 @@ def change_candidate(
             if operation != "delete" else None
         )
         if operation == "update" and before == after:
-            return "No candidate changes to save.", "info"
+            return translate("svc_no_candidate_changes"), "info"
 
         if operation == "add":
             candidate_id = database.add_candidate(election_id, name, manifesto, photo_filename)
-            message = f"Candidate '{name}' added."
+            message = translate("svc_candidate_added", name=name)
             action = f"Added candidate '{name}' (ID: {candidate_id})"
         elif operation == "update":
             database.update_candidate(election_id, candidate_id, name, manifesto, photo_filename)
-            message, action = "Candidate updated successfully.", f"Updated candidate ID {candidate_id}"
+            message, action = translate("svc_candidate_updated"), f"Updated candidate ID {candidate_id}"
         else:
             database.delete_candidate(election_id, candidate_id)
-            message, action = "Candidate removed.", f"Removed candidate ID {candidate_id}"
+            message, action = translate("svc_candidate_removed"), f"Removed candidate ID {candidate_id}"
 
         changes = {"candidate": {"before": before, "after": after}}
         if election["is_confirmed"]:
             database.set_election_confirmation(election_id, False)
             changes["is_confirmed"] = {"before": 1, "after": 0}
-            message += " Election returned to draft. Confirm it again when the roster is complete."
+            message += translate("svc_returned_to_draft")
         database.log_audit(admin_id, f"{action} in Election ID {election_id}: {json.dumps(changes, ensure_ascii=False)}")
     return message, "success"
 
@@ -367,26 +366,26 @@ def change_candidate(
 def record_vote(election_id, voter_id, candidate_id, role):
     """Return a message and category after validating and atomically recording a vote."""
     if role != "VOTER":
-        return "Only voters can cast ballots.", "danger"
+        return translate("svc_voters_only"), "danger"
 
     try:
         with get_db() as db:
             db.execute("BEGIN IMMEDIATE")
             election = database.find_election(election_id)
             if not election or get_election_status(election) != "ACTIVE":
-                return "Voting rejected: This election is not currently active.", "danger"
+                return translate("svc_election_not_active"), "danger"
             participation = database.find_participation(election_id, voter_id)
             if not participation or participation["status"] != "APPROVED":
-                return "Voting rejected: You are not approved to vote in this election.", "danger"
+                return translate("svc_not_approved"), "danger"
             if participation["has_voted"] == 1:
-                return "Duplicate voting prevented: You have already cast a ballot in this election.", "danger"
+                return translate("svc_already_voted"), "danger"
             if not database.find_candidate(election_id, candidate_id):
-                return "Invalid candidate selection.", "danger"
+                return translate("svc_invalid_candidate"), "danger"
             if database.mark_voted(election_id, voter_id) != 1:
                 raise RuntimeError("Concurrent duplicate vote attempt blocked.")
             ballot_id = str(uuid.uuid4())
             database.insert_ballot(ballot_id, election_id, candidate_id)
         # Step 7: Confirmation Message
-        return f"Vote successfully recorded! Your anonymous receipt ID is: {ballot_id[:8]}...", "success"
+        return translate("svc_vote_recorded", receipt_id=ballot_id[:8]), "success"
     except Exception:
-        return "An unexpected error occurred. Transaction rolled back to preserve data integrity.", "danger"
+        return translate("svc_vote_rollback"), "danger"

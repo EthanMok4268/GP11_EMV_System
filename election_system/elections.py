@@ -1,7 +1,7 @@
 """Election dashboard and detail routes."""
 from flask import Blueprint, flash, redirect, render_template, session, url_for
 
-from . import db as database
+from . import db as database, translate
 from .auth import login_required
 from .services import (
     candidate_edit_token, election_confirmation_token, election_deletion_token,
@@ -38,7 +38,7 @@ def dashboard():
 def view_election(election_id):
     election = database.find_election(election_id)
     if not election or (not election["is_confirmed"] and session.get("role") != "ADMIN"):
-        flash("Election not found.", "danger")
+        flash(translate("voting_election_not_found"), "danger")
         return redirect(url_for("elections.dashboard"))
 
     status = get_election_status(election)

@@ -7,7 +7,7 @@ from functools import wraps
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import db as database
+from . import db as database, translate
 from .db import get_db
 
 bp = Blueprint("auth", __name__)
@@ -61,7 +61,7 @@ def login_required(view):
     @wraps(view)
     def decorated(*args, **kwargs):
         if g.current_user is None:
-            flash("Please log in to continue.", "warning")
+            flash(translate("auth_login_required"), "warning")
             return redirect(url_for("auth.login"))
         return view(*args, **kwargs)
     return decorated
@@ -71,7 +71,7 @@ def admin_required(view):
     @wraps(view)
     def decorated(*args, **kwargs):
         if g.current_user is None or g.current_user["role"] != "ADMIN":
-            flash("Access Denied: Administrator privileges required.", "danger")
+            flash(translate("auth_admin_required"), "danger")
             return redirect(url_for("elections.dashboard"))
         return view(*args, **kwargs)
     return decorated
@@ -96,9 +96,9 @@ def login():
             session["username"] = user["username"]
             session["role"] = user["role"]
             session["auth_fingerprint"] = _session_fingerprint(user)
-            flash(f"Welcome back, {user['username']}!", "success")
+            flash(translate("auth_welcome_back", username=user["username"]), "success")
             return redirect(url_for("elections.dashboard"))
-        flash("Invalid username or password.", "danger")
+        flash(translate("auth_invalid_credentials"), "danger")
     return render_template("login.html")
 
 
@@ -111,24 +111,25 @@ def register():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         if not username:
-            flash("Username is required.", "danger")
+            flash(translate("auth_username_required"), "danger")
             return redirect(url_for("auth.register"))
         if not is_valid_new_password(password):
-            flash(f"Use at least {MIN_PASSWORD_LENGTH} characters, including an English letter and a digit.", "danger")
+            flash(translate("auth_password_policy", min_len=MIN_PASSWORD_LENGTH), "danger")
             return redirect(url_for("auth.register"))
         if _uses_legacy_voter_credentials(username, password):
-            flash("Choose a different password.", "danger")
+            flash(translate("auth_choose_different_password"), "danger")
             return redirect(url_for("auth.register"))
         try:
             database.create_voter(username, generate_password_hash(password))
             get_db().commit()
-            flash("Registration successful! Please log in.", "success")
+            flash(translate("auth_register_success"), "success")
             return redirect(url_for("auth.login"))
         except sqlite3.IntegrityError:
-            flash("Username already registered. Duplicate registrations are prevented.", "danger")
+            flash(translate("auth_username_exists"), "danger")
     return render_template(
         "register.html", min_password_length=MIN_PASSWORD_LENGTH, password_pattern=_NEW_PASSWORD_PATTERN.pattern,
     )
+
 
 @bp.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
@@ -138,7 +139,7 @@ def forgot_password():
         confirm_password = request.form.get("confirm_password", "")
 
         if not username:
-            flash("Username is required.", "danger")
+            flash(translate("auth_username_required"), "danger")
             return render_template(
                 "forgot_password.html",
                 min_password_length=MIN_PASSWORD_LENGTH,
@@ -146,7 +147,7 @@ def forgot_password():
             )
 
         if new_password != confirm_password:
-            flash("Passwords do not match.", "danger")
+            flash(translate("auth_passwords_mismatch"), "danger")
             return render_template(
                 "forgot_password.html",
                 min_password_length=MIN_PASSWORD_LENGTH,
@@ -155,7 +156,7 @@ def forgot_password():
 
         if not is_valid_new_password(new_password):
             flash(
-                f"Use at least {MIN_PASSWORD_LENGTH} characters, including an English letter and a digit.",
+                translate("auth_password_policy", min_len=MIN_PASSWORD_LENGTH),
                 "danger",
             )
             return render_template(
@@ -165,7 +166,7 @@ def forgot_password():
             )
 
         if _uses_legacy_voter_credentials(username, new_password):
-            flash("Choose a different password.", "danger")
+            flash(translate("auth_choose_different_password"), "danger")
             return render_template(
                 "forgot_password.html",
                 min_password_length=MIN_PASSWORD_LENGTH,
@@ -174,8 +175,7 @@ def forgot_password():
 
         user = database.find_user(username)
         if user is None or user["role"] != "VOTER":
-            # 避免暴露帳號是否存在，或依專題需求改為明確提示
-            flash("Unable to reset password for this account.", "danger")
+            flash(translate("auth_reset_unavailable"), "danger")
             return render_template(
                 "forgot_password.html",
                 min_password_length=MIN_PASSWORD_LENGTH,
@@ -184,7 +184,7 @@ def forgot_password():
 
         database.update_user_password(user["id"], generate_password_hash(new_password))
         get_db().commit()
-        flash("Password reset successful! Please log in.", "success")
+        flash(translate("auth_reset_success"), "success")
         return redirect(url_for("auth.login"))
 
     return render_template(
@@ -193,11 +193,12 @@ def forgot_password():
         password_pattern=_NEW_PASSWORD_PATTERN.pattern,
     )
 
+
 # -------------------------------------------------------------------------
 # ROUTES: LOGOUT
 # -------------------------------------------------------------------------
 @bp.post("/logout")
 def logout():
     session.clear()
-    flash("You have been logged out.", "info")
+    flash(translate("auth_logged_out"), "info")
     return redirect(url_for("auth.login"))

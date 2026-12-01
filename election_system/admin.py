@@ -5,7 +5,7 @@ from itertools import zip_longest
 
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, session, url_for
 
-from . import db as database
+from . import db as database, translate
 from .auth import admin_required, login_required
 from .db import get_db
 from .services import (
@@ -36,7 +36,7 @@ def _admin_action(election_id, action, **values):
     except ValueError as error:
         message, category = str(error), "danger"
     except sqlite3.Error:
-        message = "Unable to save changes. Changes were rolled back. Please try again."
+        message = translate("admin_save_rollback")
         category = "danger"
     flash(message, category)
     return redirect(url_for("elections.view_election", election_id=election_id))
@@ -64,7 +64,7 @@ def audit_log_entries():
         or len(normalized_before) > 19
         or (len(normalized_before) == 19 and normalized_before > "9223372036854775807")
     ):
-        return jsonify(error="Invalid audit log cursor."), 400
+        return jsonify(error=translate("admin_invalid_cursor")), 400
     entries, next_url = _audit_log_batch(int(normalized_before))
     return jsonify(
         entries=[
@@ -111,7 +111,7 @@ def create_election():
         return show_form()
 
     if len(names) != len(manifestos):
-        flash("Candidate fields do not match. Review each candidate before creating the election.", "danger")
+        flash(translate("admin_candidate_mismatch"), "danger")
         return show_form()
 
     candidates = []
@@ -127,7 +127,7 @@ def create_election():
             candidate_errors[index] = str(error)
 
     if candidate_errors:
-        flash("Please correct the highlighted candidate details.", "danger")
+        flash(translate("admin_candidate_fix_errors"), "danger")
         return show_form()
 
     if not candidates and request.form.get("confirm_without_candidates") != "yes":
@@ -154,11 +154,11 @@ def create_election():
     except ValueError as error:
         flash(str(error), "danger")
         return show_form()
-    except sqlite3.Error :
-        flash("Unable to create the election. Changes were rolled back. Please try again.", "danger")
+    except sqlite3.Error:
+        flash(translate("admin_create_rollback"), "danger")
         return show_form()
 
-    flash("Election created successfully. Prepare the candidates, then confirm the election.", "success")
+    flash(translate("admin_create_success"), "success")
     return redirect(url_for("elections.view_election", election_id=election_id))
 
 
@@ -195,7 +195,7 @@ def delete_election(election_id):
         message, category = str(error), "danger"
         destination = url_for("elections.view_election", election_id=election_id)
     except sqlite3.Error:
-        message = "Unable to delete the election. Changes were rolled back. Please try again."
+        message = translate("admin_delete_rollback")
         category = "danger"
         destination = url_for("elections.view_election", election_id=election_id)
     flash(message, category)

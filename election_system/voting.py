@@ -3,7 +3,7 @@ import sqlite3
 
 from flask import Blueprint, flash, redirect, request, session, url_for
 
-from . import db as database
+from . import db as database, translate
 from .auth import login_required
 from .db import get_db
 from .services import get_election_status, record_vote
@@ -22,19 +22,19 @@ def request_participation(election_id):
             db.execute("BEGIN IMMEDIATE")
             election = database.find_election(election_id)
             if not election:
-                flash("Election not found.", "danger")
+                flash(translate("voting_election_not_found"), "danger")
                 return redirect(url_for("elections.dashboard"))
             status = get_election_status(election)
             if session.get("role") != "VOTER" or status == "DRAFT":
-                flash("Participation is not available for this election.", "danger")
+                flash(translate("voting_not_available"), "danger")
                 return redirect(url_for("elections.dashboard"))
             if status not in ("UPCOMING", "ACTIVE"):
-                flash("Participation requests are closed for this election.", "danger")
+                flash(translate("voting_requests_closed"), "danger")
                 return redirect(url_for("elections.view_election", election_id=election_id))
             database.create_participation(election_id, session["user_id"])
-        flash("Participation request submitted. Waiting for administrator approval.", "success")
+        flash(translate("voting_request_submitted"), "success")
     except sqlite3.IntegrityError:
-        flash("You have already submitted a request for this election.", "warning")
+        flash(translate("voting_duplicate_request"), "warning")
     return redirect(url_for("elections.view_election", election_id=election_id))
 
 
