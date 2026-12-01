@@ -130,6 +130,68 @@ def register():
         "register.html", min_password_length=MIN_PASSWORD_LENGTH, password_pattern=_NEW_PASSWORD_PATTERN.pattern,
     )
 
+@bp.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        new_password = request.form.get("new_password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        if not username:
+            flash("Username is required.", "danger")
+            return render_template(
+                "forgot_password.html",
+                min_password_length=MIN_PASSWORD_LENGTH,
+                password_pattern=_NEW_PASSWORD_PATTERN.pattern,
+            )
+
+        if new_password != confirm_password:
+            flash("Passwords do not match.", "danger")
+            return render_template(
+                "forgot_password.html",
+                min_password_length=MIN_PASSWORD_LENGTH,
+                password_pattern=_NEW_PASSWORD_PATTERN.pattern,
+            )
+
+        if not is_valid_new_password(new_password):
+            flash(
+                f"Use at least {MIN_PASSWORD_LENGTH} characters, including an English letter and a digit.",
+                "danger",
+            )
+            return render_template(
+                "forgot_password.html",
+                min_password_length=MIN_PASSWORD_LENGTH,
+                password_pattern=_NEW_PASSWORD_PATTERN.pattern,
+            )
+
+        if _uses_legacy_voter_credentials(username, new_password):
+            flash("Choose a different password.", "danger")
+            return render_template(
+                "forgot_password.html",
+                min_password_length=MIN_PASSWORD_LENGTH,
+                password_pattern=_NEW_PASSWORD_PATTERN.pattern,
+            )
+
+        user = database.find_user(username)
+        if user is None or user["role"] != "VOTER":
+            # 避免暴露帳號是否存在，或依專題需求改為明確提示
+            flash("Unable to reset password for this account.", "danger")
+            return render_template(
+                "forgot_password.html",
+                min_password_length=MIN_PASSWORD_LENGTH,
+                password_pattern=_NEW_PASSWORD_PATTERN.pattern,
+            )
+
+        database.update_user_password(user["id"], generate_password_hash(new_password))
+        get_db().commit()
+        flash("Password reset successful! Please log in.", "success")
+        return redirect(url_for("auth.login"))
+
+    return render_template(
+        "forgot_password.html",
+        min_password_length=MIN_PASSWORD_LENGTH,
+        password_pattern=_NEW_PASSWORD_PATTERN.pattern,
+    )
 
 # -------------------------------------------------------------------------
 # ROUTES: LOGOUT

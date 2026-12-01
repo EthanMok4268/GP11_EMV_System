@@ -28,7 +28,7 @@ def legacy_ballot_app(tmp_path, *, confirmed=True):
             INSERT INTO elections (id, title, start_time, end_time) VALUES
                 (1, 'Historical election', '2000-01-01T00:00', '2000-01-02T00:00'),
                 (2, 'Other election', '2000-01-01T00:00', '2999-01-02T00:00');
-            INSERT INTO candidates VALUES (1, 1, 'First candidate', 'A'), (2, 2, 'Other candidate', 'B');
+            INSERT INTO candidates (id, election_id, name, manifesto) VALUES (1, 1, 'First candidate', 'A'), (2, 2, 'Other candidate', 'B');
             INSERT INTO ballots VALUES ('historical-ballot', 1, 1);
         """)
     return app

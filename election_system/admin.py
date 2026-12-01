@@ -10,8 +10,8 @@ from .auth import admin_required, login_required
 from .db import get_db
 from .services import (
     change_candidate, close_election_early as close_election_service, confirm_election as confirm_election_service,
-    delete_election as delete_election_service, update_election_details, update_voter_eligibility,
-    validate_election_parameters, validate_candidate_parameters,
+    delete_election as delete_election_service, save_candidate_photo, update_election_details,
+    update_voter_eligibility, validate_election_parameters, validate_candidate_parameters,
 )
 
 bp = Blueprint("admin", __name__)
@@ -84,11 +84,13 @@ def create_election():
     )}
     names = request.form.getlist("candidate_name")
     manifestos = request.form.getlist("candidate_manifesto")
+    photos = request.files.getlist("candidate_photo")
     candidate_rows = [
-        {"name": name, "manifesto": manifesto}
+        {"name": name or "", "manifesto": manifesto or ""}
         for name, manifesto in zip_longest(names, manifestos, fillvalue="")
     ]
     candidate_errors = {}
+
 
     def show_form(needs_confirmation=False):
         return render_template(
@@ -113,13 +115,17 @@ def create_election():
         return show_form()
 
     candidates = []
-    for index, candidate in enumerate(candidate_rows):
-        if not candidate["name"].strip() and not candidate["manifesto"].strip():
+    for index, (candidate, photo_file) in enumerate(zip_longest(candidate_rows, photos)):
+        has_photo = bool(photo_file and photo_file.filename)
+        if not candidate["name"].strip() and not candidate["manifesto"].strip() and not has_photo:
             continue
         try:
-            candidates.append(validate_candidate_parameters(**candidate))
+            validated = validate_candidate_parameters(**candidate)
+            validated["photo_file"] = photo_file
+            candidates.append(validated)
         except ValueError as error:
             candidate_errors[index] = str(error)
+
     if candidate_errors:
         flash("Please correct the highlighted candidate details.", "danger")
         return show_form()
@@ -132,16 +138,26 @@ def create_election():
             election_id = database.create_election(**values)
             database.log_audit(session["user_id"], f"Created election '{values['title']}' (ID: {election_id})")
             for candidate in candidates:
-                candidate_id = database.add_candidate(election_id, **candidate)
-                changes = {"candidate": {"before": None, "after": candidate}}
+                photo_filename = save_candidate_photo(candidate["photo_file"])
+                candidate_data = {
+                    "name": candidate["name"],
+                    "manifesto": candidate["manifesto"],
+                    "photo_filename": photo_filename,
+                }
+                candidate_id = database.add_candidate(election_id, **candidate_data)
+                changes = {"candidate": {"before": None, "after": candidate_data}}
                 database.log_audit(
                     session["user_id"],
                     f"Added candidate '{candidate['name']}' (ID: {candidate_id}) in Election ID {election_id}: "
                     + json.dumps(changes, ensure_ascii=False),
                 )
-    except sqlite3.Error:
+    except ValueError as error:
+        flash(str(error), "danger")
+        return show_form()
+    except sqlite3.Error :
         flash("Unable to create the election. Changes were rolled back. Please try again.", "danger")
         return show_form()
+
     flash("Election created successfully. Prepare the candidates, then confirm the election.", "success")
     return redirect(url_for("elections.view_election", election_id=election_id))
 
@@ -207,7 +223,9 @@ def confirm_election(election_id):
 def add_candidate(election_id):
     return _admin_action(
         election_id, change_candidate, operation="add",
-        name=request.form.get("name", ""), manifesto=request.form.get("manifesto", ""),
+        name=request.form.get("name", ""),
+        manifesto=request.form.get("manifesto", ""),
+        photo_file=request.files.get("photo"),
     )
 
 
@@ -220,8 +238,10 @@ def add_candidate(election_id):
 def update_candidate(election_id, cand_id):
     return _admin_action(
         election_id, change_candidate, operation="update", candidate_id=cand_id,
-        name=request.form.get("name", ""), manifesto=request.form.get("manifesto", ""),
+        name=request.form.get("name", ""),
+        manifesto=request.form.get("manifesto", ""),
         edit_token=request.form.get("edit_token", ""),
+        photo_file=request.files.get("photo"),
     )
 
 

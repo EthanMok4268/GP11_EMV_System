@@ -3,9 +3,9 @@
 <div class="row">
     <div class="col-12">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
-            <h3 class="mb-0">Elections</h3>
+            <h3 class="mb-0">{{ t('dash_title') }}</h3>
             {% if session['role'] == 'ADMIN' and elections %}
-            <a href="{{ url_for('admin.create_election') }}" class="btn btn-primary">Create New Election</a>
+            <a href="{{ url_for('admin.create_election') }}" class="btn btn-primary">{{ t('dash_create_new') }}</a>
             {% endif %}
         </div>
         {% for item in elections %}
@@ -16,12 +16,12 @@
                     <p class="text-muted small mb-1">{{ item.row.description }}</p>
                     <small class="text-secondary">
                         🕒 {{ item.row.start_time }} to {{ item.row.closed_early_at or item.row.end_time }}
-                        {% if item.row.closed_early_at %}(closed early, scheduled end: {{ item.row.end_time }}){% endif %}
+                        {% if item.row.closed_early_at %}{{ t('dash_closed_early', end_time=item.row.end_time) }}{% endif %}
                     </small>
                     {% if session['role'] == 'VOTER' and item.part %}
                         <div class="mt-1">
-                            <span class="badge bg-info text-dark">Eligibility: {{ item.part.status }}</span>
-                            {% if item.part.has_voted %}<span class="badge bg-success">Voted ✔</span>{% endif %}
+                            <span class="badge bg-info text-dark">{{ t('dash_eligibility', status=item.part.status) }}</span>
+                            {% if item.part.has_voted %}<span class="badge bg-success">{{ t('dash_voted') }}</span>{% endif %}
                         </div>
                     {% endif %}
                 </div>
@@ -29,7 +29,7 @@
                     <span class="badge {% if item.status == 'DRAFT' %}bg-primary{% elif item.status == 'UPCOMING' %}bg-warning text-dark{% elif item.status == 'ACTIVE' %}bg-success{% else %}bg-secondary{% endif %} d-block mb-2">
                         {{ item.status }}
                     </span>
-                    <a href="{{ url_for('elections.view_election', election_id=item.row.id) }}" class="btn btn-sm btn-outline-primary">Open Election</a>
+                    <a href="{{ url_for('elections.view_election', election_id=item.row.id) }}" class="btn btn-sm btn-outline-primary">{{ t('dash_open_election') }}</a>
                 </div>
             </div>
         </div>
@@ -38,12 +38,12 @@
             <div class="card-body p-4 p-md-5">
                 <div class="display-3 mb-3" aria-hidden="true">🗳️</div>
                 {% if session['role'] == 'ADMIN' %}
-                <h2 id="empty-elections-title" class="h4 mb-2">No elections yet</h2>
-                <p class="text-secondary mb-4">Create your first election to get started.</p>
-                <a href="{{ url_for('admin.create_election') }}" class="btn btn-primary btn-lg">Create First Election</a>
+                <h2 id="empty-elections-title" class="h4 mb-2">{{ t('dash_empty_admin_title') }}</h2>
+                <p class="text-secondary mb-4">{{ t('dash_empty_admin_desc') }}</p>
+                <a href="{{ url_for('admin.create_election') }}" class="btn btn-primary btn-lg">{{ t('dash_create_first') }}</a>
                 {% else %}
-                <h2 id="empty-elections-title" class="h4 mb-2">No elections available</h2>
-                <p class="text-secondary mb-0">Please check back later for available elections.</p>
+                <h2 id="empty-elections-title" class="h4 mb-2">{{ t('dash_empty_voter_title') }}</h2>
+                <p class="text-secondary mb-0">{{ t('dash_empty_voter_desc') }}</p>
                 {% endif %}
             </div>
         </section>

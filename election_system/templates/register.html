@@ -4,23 +4,23 @@
     <div class="col-md-5">
         <div class="card shadow-sm">
             <div class="card-body p-4">
-                <h4 class="card-title mb-3">Voter Registration</h4>
+                <h4 class="card-title mb-3">{{ t('reg_title') }}</h4>
                 <form method="POST">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="mb-3">
-                        <label for="username" class="form-label">Username</label>
+                        <label for="username" class="form-label">{{ t('username') }}</label>
                         <input id="username" type="text" name="username" class="form-control" autocomplete="username" required>
                     </div>
                     <div class="mb-3">
-                        <label for="password" class="form-label">Password</label>
+                        <label for="password" class="form-label">{{ t('password') }}</label>
                         <input id="password" type="password" name="password" class="form-control" autocomplete="new-password"
                                minlength="{{ min_password_length }}" pattern="{{ password_pattern }}"
                                aria-describedby="password-help" required>
-                        <div id="password-help" class="form-text">Use at least {{ min_password_length }} characters, including an English letter and a digit.</div>
+                        <div id="password-help" class="form-text">{{ t('reg_password_help', min_len=min_password_length) }}</div>
                     </div>
-                    <button class="btn btn-success w-100">Register Voter Account</button>
+                    <button class="btn btn-success w-100">{{ t('reg_submit') }}</button>
                 </form>
-                <a href="{{ url_for('auth.login') }}" class="d-block text-center mt-3">Back to Login</a>
+                <a href="{{ url_for('auth.login') }}" class="d-block text-center mt-3">{{ t('reg_back_login') }}</a>
             </div>
         </div>
     </div>

@@ -2,6 +2,7 @@
 import json
 import secrets
 import uuid
+import os
 from datetime import datetime
 
 from flask import current_app, session
@@ -10,6 +11,27 @@ from itsdangerous import BadData, URLSafeSerializer
 from . import db as database
 from .db import get_db
 
+# -------------------------------------------------------------------------
+# VALIDATE AND SAVE CANDIDATE PHOTO
+# -------------------------------------------------------------------------
+ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+
+def save_candidate_photo(photo_file):
+    """Validate and save an uploaded candidate photo, returning its filename or None."""
+    if not photo_file or not photo_file.filename:
+        return None
+    if "." not in photo_file.filename:
+        raise ValueError("Invalid photo format. Allowed formats: PNG, JPG, JPEG, WEBP.")
+    ext = photo_file.filename.rsplit(".", 1)[1].lower()
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        raise ValueError("Invalid photo format. Allowed formats: PNG, JPG, JPEG, WEBP.")
+
+    upload_dir = os.path.join(current_app.static_folder, "uploads", "candidates")
+    os.makedirs(upload_dir, exist_ok=True)
+
+    filename = f"{uuid.uuid4().hex}.{ext}"
+    photo_file.save(os.path.join(upload_dir, filename))
+    return filename
 
 # -------------------------------------------------------------------------
 # DETERMINE ELECTION STATUS
@@ -142,7 +164,7 @@ def _form_serializer(purpose):
 
 
 def candidate_snapshot(candidate):
-    return {field: candidate[field] for field in ("id", "election_id", "name", "manifesto")}
+    return {field: candidate[field] for field in ("id", "election_id", "name", "manifesto", "photo_filename")}
 
 
 def candidate_edit_token(candidate):
@@ -275,7 +297,9 @@ def validate_candidate_parameters(name, manifesto):
     return {"name": name, "manifesto": manifesto}
 
 
-def change_candidate(election_id, admin_id, operation, candidate_id=None, name="", manifesto="", edit_token=""):
+def change_candidate(
+    election_id, admin_id, operation, candidate_id=None, name="", manifesto="", edit_token="", photo_file=None
+):
     errors = {
         "add": "Candidates can only be added before an election begins (DRAFT or UPCOMING status).",
         "update": "Candidates cannot be edited after an election starts.",
@@ -297,24 +321,37 @@ def change_candidate(election_id, admin_id, operation, candidate_id=None, name="
                 raise ValueError("Candidate not found in this election. Reload the election page.")
         if operation == "update":
             _check_form_token(edit_token, "candidate-edit", candidate_snapshot(candidate))
+
+        photo_filename = candidate["photo_filename"] if candidate else None
         if operation != "delete":
             values = validate_candidate_parameters(name, manifesto)
             name, manifesto = values["name"], values["manifesto"]
-        before = {field: candidate[field] for field in ("name", "manifesto")} if candidate else None
-        after = {"name": name, "manifesto": manifesto} if operation != "delete" else None
+            uploaded_filename = save_candidate_photo(photo_file)
+            if uploaded_filename:
+                photo_filename = uploaded_filename
+
+        before = (
+            {field: candidate[field] for field in ("name", "manifesto", "photo_filename")}
+            if candidate else None
+        )
+        after = (
+            {"name": name, "manifesto": manifesto, "photo_filename": photo_filename}
+            if operation != "delete" else None
+        )
         if operation == "update" and before == after:
             return "No candidate changes to save.", "info"
 
         if operation == "add":
-            candidate_id = database.add_candidate(election_id, name, manifesto)
+            candidate_id = database.add_candidate(election_id, name, manifesto, photo_filename)
             message = f"Candidate '{name}' added."
             action = f"Added candidate '{name}' (ID: {candidate_id})"
         elif operation == "update":
-            database.update_candidate(election_id, candidate_id, name, manifesto)
+            database.update_candidate(election_id, candidate_id, name, manifesto, photo_filename)
             message, action = "Candidate updated successfully.", f"Updated candidate ID {candidate_id}"
         else:
             database.delete_candidate(election_id, candidate_id)
             message, action = "Candidate removed.", f"Removed candidate ID {candidate_id}"
+
         changes = {"candidate": {"before": before, "after": after}}
         if election["is_confirmed"]:
             database.set_election_confirmation(election_id, False)

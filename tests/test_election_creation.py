@@ -226,10 +226,10 @@ def test_late_write_failure_rolls_back_entire_creation_and_allows_retry(client, 
     original_add = database.add_candidate
     original_audit = database.log_audit
 
-    def add(election_id, name, manifesto):
+    def add(election_id, name, manifesto, photo_filename=None):
         if failure == "second_candidate" and name == "Bob":
             raise sqlite3.OperationalError("Private insertion error")
-        return original_add(election_id, name, manifesto)
+        return original_add(election_id, name, manifesto, photo_filename=photo_filename)
 
     def audit(admin_id, action):
         if failure == "candidate_audit" and action.startswith("Added candidate 'Bob'"):
